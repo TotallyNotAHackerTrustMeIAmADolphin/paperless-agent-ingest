@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "paperless-ingest": {
+    "paperless-mcp-pro": {
       "command": "python",
       "args": ["-m", "pipeline.mcp_server"]
     }

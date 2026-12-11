@@ -40,7 +40,7 @@ LOCAL_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open
 PAPERLESS_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 
 mcp = MCPServer(
-    "paperless-ingest",
+    "paperless-mcp-pro",
     instructions="Clean up and classify untouched Paperless-ngx documents. Get the `ingest` prompt "
     "first: it is the operating manual (order of work, rules, definition of done).",
 )

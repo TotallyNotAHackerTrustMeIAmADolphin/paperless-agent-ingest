@@ -1,4 +1,4 @@
-# paperless-agent-ingest
+# paperless-mcp-pro
 
 Clean up a [Paperless-ngx](https://docs.paperless-ngx.com/) archive full of unsorted scans with
 a coding agent doing the reading.
@@ -50,8 +50,8 @@ default OCR languages and title convention, both of which are configurable.
 ## Setup
 
 ```sh
-git clone https://github.com/TotallyNotAHackerTrustMeIAmADolphin/paperless-agent-ingest
-cd paperless-agent-ingest
+git clone https://github.com/TotallyNotAHackerTrustMeIAmADolphin/paperless-mcp-pro
+cd paperless-mcp-pro
 python -m venv .venv
 . .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
