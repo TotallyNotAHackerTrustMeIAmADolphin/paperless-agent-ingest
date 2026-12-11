@@ -51,7 +51,10 @@ def get_token() -> str:
     if not token:
         import keyring
 
-        token = keyring.get_password(KEYRING_SERVICE, KEYRING_USER)
+        try:
+            token = keyring.get_password(KEYRING_SERVICE, KEYRING_USER)
+        except keyring.errors.KeyringError:  # headless Linux: no backend at all
+            token = None
     if not token:
         raise RuntimeError("no API token: run `python -m pipeline.set_token` or the MCP `setup` tool")
     return token
