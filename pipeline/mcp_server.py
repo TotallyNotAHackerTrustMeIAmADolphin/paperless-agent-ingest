@@ -246,14 +246,17 @@ def merge_pdfs(keys: list[str], out_key: str) -> str:
 
 class Crop(BaseModel):
     page: int = Field(ge=0, description="0-indexed source page")
-    box: tuple[float, float, float, float] = Field(description="left, top, right, bottom as fractions 0..1")
+    box: tuple[float, float, float, float] | Literal["content"] = Field(
+        "content", description='left, top, right, bottom as fractions 0..1, or "content": the box around '
+        "everything on the page (measured, drops empty margins)")
     rotate: int = Field(0, description="clockwise degrees after cropping")
 
 
 @mcp.tool(annotations=LOCAL_WRITE)
 def crop_pages(key: str, crops: list[Crop], out_key: str, dpi: int = 300) -> str:
-    """Cut logical pages out of oversized scans (A3 tray, booklet scanned open): each crop
-    becomes one page of a new, freshly OCR'd work/processed/<out_key>/ocr.pdf."""
+    """Cut logical pages out of oversized scans (A3 tray, booklet scanned open), or trim a page
+    to its content (box "content", the default): each crop becomes one page of a new, freshly
+    OCR'd work/processed/<out_key>/ocr.pdf. Fractions only for splitting a page into parts."""
     source, target = _source(key), _target(out_key)
     images = [pdf_tools.crop_page(source, c.page, c.box, c.rotate, dpi) for c in crops]
     raster = pdf_tools.build_pdf_from_images(images, target.with_name("raster.pdf"), dpi)
