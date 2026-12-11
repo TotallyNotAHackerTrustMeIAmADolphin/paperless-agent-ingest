@@ -69,8 +69,8 @@ apply interactively.
 
 **Title:** concise, in the language of the documents, pattern `<What> (<Who>) - DD.MM.YYYY`,
 e.g. `Arbeitsvertrag (Musterfirma GmbH) - 01.09.2026`. All name fields (title, tag,
-correspondent, document_type) are limited to 128 characters; `client._clip` truncates silently,
-so keep titles short enough that a ` - duplicate suffix (see doc N)` still fits.
+correspondent, document_type) are limited to 128 characters, an uploaded title (split parts,
+staged files) to 127; `client._clip` truncates with a printed warning, so keep titles short enough that a ` - duplicate suffix (see doc N)` still fits.
 
 **Date (`created`):** the document's own date (signature line, letterhead date, "issued on"),
 never the scan date and never the report's `created_guess` unverified. Paperless's date guesser
@@ -266,7 +266,7 @@ correspondents, document_types, tags, dates, resolved to names), `text_excerpt`.
 ## 5. Paperless-ngx facts the pipeline relies on
 
 Verified against Paperless-ngx 3.1.0 / API v10 (`X-Version` / `X-Api-Version` response
-headers); the selftest also passes on 3.2.1. `docs/review-2026-09-22.md` (German) has the
+headers); CI runs the selftest on 3.2.1 and latest (3.6.0 passed on 2026-12-11). `docs/review-2026-09-22.md` (German) has the
 sources.
 
 - **The inbox tag is the only reliable "not yet classified" signal.** Paperless's auto-matcher

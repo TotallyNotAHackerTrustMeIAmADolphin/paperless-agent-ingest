@@ -187,7 +187,7 @@ def main() -> int:
         doc = client.get_document(doc_id)
         check("PATCH title/created", doc["title"].endswith("(renamed)") and str(doc["created"]).startswith("2026-01-03"))
 
-        print("title length (evidence for client.MAX_NAME_LEN)")
+        print("title length (evidence for client.MAX_NAME_LEN / UPLOAD_TITLE_LEN)")
         for n in (127, 128):
             title = (f"{TITLE_PREFIX} " + "x" * 200)[:n]
             try:

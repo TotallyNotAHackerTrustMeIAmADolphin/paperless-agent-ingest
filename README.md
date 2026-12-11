@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-24%20tools-8A2BE2.svg)
-![Paperless-ngx 3.x](https://img.shields.io/badge/Paperless--ngx-3.1%20%7C%203.2-17541f.svg)
+![Paperless-ngx 3.x](https://img.shields.io/badge/Paperless--ngx-3.1%20to%203.6-17541f.svg)
 
 </div>
 
@@ -148,8 +148,8 @@ free path, and every PDF edit writes to a new key instead of overwriting its sou
 
 ## Installation details
 
-**Requirements:** Python 3.11+, a Paperless-ngx instance (tested with 3.1.0 and 3.2.1, REST API
-v10), [Tesseract](https://tesseract-ocr.github.io/) with the `osd` pack and every language in
+**Requirements:** Python 3.11+, a Paperless-ngx instance (tested with 3.1.0, 3.2.1 and 3.6.0, REST
+API v10), [Tesseract](https://tesseract-ocr.github.io/) with the `osd` pack and every language in
 `OCR_LANGUAGES` (default `deu+eng`), [Ghostscript](https://ghostscript.com/) and poppler
 (`pdftoppm`) on `PATH`.
 
