@@ -59,7 +59,8 @@ apply interactively.
    `{"doc_id", "source_doc_id"?, "title", "correspondent", "document_type", "tags": [...],
    "created": "YYYY-MM-DD"}`. `doc_id` names the processed folder (`"265a"`-style keys for
    split parts); `source_doc_id` is the Paperless id(s) the entry replaces (defaults to `doc_id`
-   when numeric; a list for merges; several entries share one id for splits).
+   when numeric; a list for merges; several entries share one id for splits). Uploaded parts get the source's owner and
+   permissions; an optional `"owner"` (user id or username) on a part overrides the owner.
 6. `python -m pipeline.cli apply`.
 7. Run `fetch` again and repeat until it reports 0 untouched documents. New scans land in
    Paperless at any time during a long run and are only caught by a final re-fetch.
