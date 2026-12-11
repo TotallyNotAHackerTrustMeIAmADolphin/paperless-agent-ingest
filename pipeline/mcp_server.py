@@ -145,8 +145,19 @@ async def prepare() -> str:
 @mcp.tool(annotations=PAPERLESS_WRITE)
 async def apply() -> str:
     """Push work/review/classifications.json to Paperless (new versions, PATCH, split uploads,
-    deletes bundles/merged sources after success). Honour LOCAL.md if it says to ask first."""
+    deletes bundles/merged sources after success). Run `plan_apply` first and read it. Honour
+    LOCAL.md if it says to ask first."""
     return await _cli("apply")
+
+
+@mcp.tool(annotations=READ)
+def plan_apply() -> dict:
+    """Dry run of `apply`: per entry the action (version / patch / upload / skip), the target's
+    current metadata next to the proposed one, names apply would create, and the Paperless
+    documents it would delete if every entry succeeds. Changes nothing."""
+    from pipeline import tools
+
+    return tools.plan_entries()
 
 
 @mcp.tool(annotations=READ)
@@ -175,11 +186,23 @@ def classification_report() -> list[dict]:
 
 
 @mcp.tool(annotations=READ)
-def get_content(key: str) -> str:
+def get_content(key: str, first_page: int = 1, last_page: int = 0, max_chars: int = 60000) -> str:
     """Extracted text of work/processed/<key>/ocr.pdf, with a `--- Page N of M ---` line before
-    every page (page N = index N-1 for the PDF tools)."""
+    every page (page N = index N-1 for the PDF tools). `first_page`/`last_page` are 1-based and
+    inclusive (last_page 0 = to the end); text beyond `max_chars` is cut with a note saying
+    which page to continue from."""
     md = PROCESSED / _key(key) / "content.md"
-    return md.read_text(encoding="utf-8") if md.exists() else ocr.extract_text(_source(key))
+    text = md.read_text(encoding="utf-8") if md.exists() else ocr.extract_text(_source(key))
+    pages = re.split(r"(?m)^(?=--- Page \d+ of \d+ ---$)", text)
+    pages = [p for p in pages if p.strip()]
+    chosen = pages[first_page - 1 : last_page or None]
+    out, used = [], 0
+    for i, page in enumerate(chosen):
+        if used + len(page) > max_chars and out:
+            return "".join(out) + f"\n[cut at max_chars: continue with first_page={first_page + i}]"
+        out.append(page)
+        used += len(page)
+    return "".join(out) or f"(no pages in range {first_page}-{last_page or 'end'} of {len(pages)})"
 
 
 @mcp.tool(annotations=READ)
@@ -410,6 +433,28 @@ def ingest() -> str:
         if Path(name).exists():
             parts.append(f"# {name}\n\n" + Path(name).read_text(encoding="utf-8"))
     return "\n\n---\n\n".join(parts)
+
+
+def _strip_null(schema):
+    """`X | None` becomes plain X in the advertised schemas: some clients fill a nullable field
+    with 0/false/"" instead of leaving it out, which turns "not given" into a real value. The
+    server still accepts null and omission."""
+    if isinstance(schema, dict):
+        if "anyOf" in schema and {"type": "null"} in schema["anyOf"]:
+            rest = [s for s in schema.pop("anyOf") if s != {"type": "null"}]
+            schema.update(rest[0]) if len(rest) == 1 else schema.__setitem__("anyOf", rest)
+            if schema.get("default", 0) is None:
+                del schema["default"]
+        for value in schema.values():
+            _strip_null(value)
+    elif isinstance(schema, list):
+        for value in schema:
+            _strip_null(value)
+    return schema
+
+
+for _tool in mcp._tool_manager._tools.values():  # shortcut: private attribute of mcp 2.x; pinned <3
+    _strip_null(_tool.parameters)
 
 
 if __name__ == "__main__":

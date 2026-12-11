@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 import pymupdf
+import requests
 
 from pipeline import client
 
@@ -117,6 +118,15 @@ def _apply_roundtrip(check, tag: int, doc_type: int) -> list[int]:
         ]
         (cli.REVIEW / "classifications.json").write_text(json.dumps(classifications), encoding="utf-8")
 
+        from pipeline import tools
+
+        plan = tools.plan_entries()
+        check("plan: version for src1, uploads for both parts, bundle would be deleted, nothing new",
+              [e["action"] for e in plan["entries"]] == [f"new file version of {s1} + patch", "upload as new document",
+                                                          "upload as new document"]
+              and plan["would_delete"] == [s2] and plan["would_create"] == {}, str(plan))
+        check("plan changed nothing", client.get_document(s1)["title"] == f"{TITLE_PREFIX} apply src1")
+
         cli.apply()
 
         d1 = client.get_document(s1)
@@ -176,6 +186,22 @@ def main() -> int:
         client.update_document(doc_id, title=f"{TITLE_PREFIX} A (renamed)", created="2026-01-03")
         doc = client.get_document(doc_id)
         check("PATCH title/created", doc["title"].endswith("(renamed)") and str(doc["created"]).startswith("2026-01-03"))
+
+        print("title length (evidence for client.MAX_NAME_LEN)")
+        for n in (127, 128):
+            title = (f"{TITLE_PREFIX} " + "x" * 200)[:n]
+            try:
+                client.update_document(doc_id, title=title)
+                print(f"  info PATCH title of {n} chars -> stored {len(client.get_document(doc_id)['title'])}")
+            except requests.HTTPError as e:
+                print(f"  info PATCH title of {n} chars -> rejected (HTTP {e.response.status_code})")
+                check("PATCH accepts a 127-char title", n != 127)
+        long_pdf = _pdf(folder, "long.pdf", f"{TITLE_PREFIX} long title")
+        task = _wait(client.upload_document(long_pdf, title=(f"{TITLE_PREFIX} " + "y" * 200)[:128]))
+        if task.get("related_document"):
+            created_ids.append(task["related_document"])
+            print(f"  info upload title of 128 chars -> stored {len(client.get_document(task['related_document'])['title'])}")
+        client.update_document(doc_id, title=f"{TITLE_PREFIX} A (renamed)")
 
         print("duplicate rejection")
         task = _wait(client.upload_document(a, title=f"{TITLE_PREFIX} A (dup)"))

@@ -115,7 +115,7 @@ python -m pipeline.cli report     # one block per document from that report
 # ... the agent reads work/review/classification_report.json and work/processed/*/content.md,
 #     splits/merges with pipeline.pdf_tools, writes work/review/classifications.json ...
 python -m pipeline.cli apply      # push back to Paperless
-# helpers: compare NEW OLD (same text as a filed document?), mark-duplicate NEW OLD
+# helpers: plan (dry run of apply), compare NEW OLD (same text as a filed document?), mark-duplicate NEW OLD
 ```
 
 With an agent, unattended: `run_ingest.sh` (any agent with a CLI; set `AGENT`, default
@@ -144,8 +144,8 @@ when the repo is opened (start the client from the activated venv, or point `com
 | Group | Tools |
 |---|---|
 | Setup / start | `setup` (local page for the local/remote address and the token), `preflight`, prompt `ingest` (playbook + LOCAL files) |
-| Stages | `stage`, `fetch`, `prepare`, `apply` (same stage lock as the CLI) |
-| Reading | `report`, `classification_report`, `get_content`, `render_page` (PNG) |
+| Stages | `stage`, `fetch`, `prepare`, `plan_apply` (dry run: actions, current vs. proposed, creates, deletes), `apply` (same stage lock as the CLI) |
+| Reading | `report`, `classification_report`, `get_content` (page range, size cap), `render_page` (PNG) |
 | PDF edits | `split_pdf`, `assemble_pages`, `merge_pdfs`, `crop_pages` |
 | Classifying | `list_names`, `write_classifications` (validated), `compare`, `mark_duplicate` |
 | Forms | `find_label`, `detect_lines`, `fit_font_size`, `fill_form`, `add_sign_fields` (Acrobat signature fields, or Adobe Acrobat Sign field names) |

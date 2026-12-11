@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests
+
+  # selftest drives every write path (upload, PATCH, versions, duplicate rejection, apply,
+  # plan) against a throwaway Paperless per version, so an upgrade that breaks the API shows here.
+  live:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        paperless: ["3.2.1", "latest"]
+    services:
+      redis:
+        image: redis:7
+      paperless:
+        image: ghcr.io/paperless-ngx/paperless-ngx:${{ matrix.paperless }}
+        ports: ["8000:8000"]
+        env:
+          PAPERLESS_REDIS: redis://redis:6379
+          PAPERLESS_ADMIN_USER: ci
+          PAPERLESS_ADMIN_PASSWORD: ci-password
+          PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
+          PAPERLESS_OCR_LANGUAGE: eng
+    env:
+      PAPERLESS_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Wait for Paperless and get a token
+        run: |
+          for i in $(seq 90); do
+            token=$(curl -sf -X POST "$PAPERLESS_URL/api/token/" -d username=ci -d password=ci-password | python -c "import json,sys; print(json.load(sys.stdin)['token'])") && break
+            sleep 5
+          done
+          test -n "$token" || { echo "Paperless did not come up"; exit 1; }
+          echo "::add-mask::$token"
+          echo "PAPERLESS_TOKEN=$token" >> "$GITHUB_ENV"
+      - run: python -m pipeline.selftest

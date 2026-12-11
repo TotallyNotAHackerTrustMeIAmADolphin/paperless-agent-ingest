@@ -130,3 +130,53 @@ def test_setup_form_saves_urls_and_token(tmp_path, monkeypatch):
     assert stored == {"token": "good"}
     env = set_token.ENV.read_text()
     assert "PAPERLESS_URL_LOCAL=http://localhost:8000\n" in env and "PAPERLESS_URL_REMOTE=https://p.example.org" in env
+
+
+def test_get_content_page_range_and_cap(work):
+    md = "".join(f"--- Page {n} of 3 ---\nText {n} " + "x" * 50 + "\n" for n in (1, 2, 3))
+    (work / "processed" / "7" / "content.md").write_text(md, encoding="utf-8")
+    text = lambda **a: _call("get_content", {"key": "7", **a}).content[0].text  # noqa: E731
+    assert "Text 2" in text(first_page=2, last_page=2) and "Text 3" not in text(first_page=2, last_page=2)
+    capped = text(max_chars=100)
+    assert "Text 1" in capped and "Text 2" not in capped and "first_page=2" in capped
+
+
+def test_advertised_schemas_have_no_null():
+    async def go():
+        async with Client(mcp_server.mcp) as c:
+            return [t.input_schema for t in (await c.list_tools()).tools]
+
+    assert '"null"' not in json.dumps(anyio.run(go))
+
+
+def test_plan_entries_dry_run(tmp_path, monkeypatch):
+    from pipeline import cli, client, tools
+
+    monkeypatch.setattr(cli, "INBOX", tmp_path / "inbox")
+    monkeypatch.setattr(cli, "PROCESSED", tmp_path / "processed")
+    monkeypatch.setattr(cli, "REVIEW", tmp_path / "review")
+    for key in ("5", "6a", "6b"):
+        _pdf(tmp_path / "processed" / key / "ocr.pdf", [key])
+    (tmp_path / "inbox" / "5").mkdir(parents=True)
+    (tmp_path / "inbox" / "5" / "original.pdf").write_bytes((tmp_path / "processed" / "5" / "ocr.pdf").read_bytes())
+    (tmp_path / "processed" / "8").mkdir()
+    (tmp_path / "review").mkdir()
+    entries = [
+        {"doc_id": 5, "title": "A", "tags": ["Wohnen"], "correspondent": "Neu GmbH"},
+        {"doc_id": "6a", "source_doc_id": 6, "title": "B", "tags": []},
+        {"doc_id": "6b", "source_doc_id": 6, "title": "C", "tags": ["wohnen"]},
+        {"doc_id": 8, "title": "D", "tags": []},
+    ]
+    (tmp_path / "review" / "classifications.json").write_text(json.dumps(entries), encoding="utf-8")
+    monkeypatch.setattr(client, "list_tags", lambda: [{"id": 1, "name": "Wohnen"}])
+    monkeypatch.setattr(client, "list_correspondents", lambda: [])
+    monkeypatch.setattr(client, "list_document_types", lambda: [])
+    monkeypatch.setattr(client, "get_document", lambda i: {"title": "old", "created": "2026-01-01", "correspondent": None,
+                                                           "document_type": None, "tags": [1]})
+    monkeypatch.setattr(client.session, "get", lambda url: type("R", (), {"status_code": 200})())
+    p = tools.plan_entries()
+    assert [e["action"] for e in p["entries"]] == [
+        "patch metadata of 5", "upload as new document", "upload as new document", "skip (no ocr.pdf - entry FAILS)"]
+    assert p["entries"][0]["current"]["tags"] == ["Wohnen"]
+    assert p["would_create"] == {"correspondent": ["Neu GmbH"]}
+    assert p["would_delete"] == [6]  # 5 is final, 8 fails

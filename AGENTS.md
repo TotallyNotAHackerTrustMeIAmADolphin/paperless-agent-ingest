@@ -232,13 +232,17 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
     the bundle only after every part succeeded (`ocr.uploaded.pdf`). Markers make a rerun skip
     finished entries; versioned/patched sources are never deleted on any run. Per-entry
     failures are isolated so the deletion pass still runs for entries that did succeed.
-- `tools.py` - read-mostly helper commands behind `cli.py`: `report` (report overview), `compare
+- `tools.py` - read-mostly helper commands behind `cli.py`: `report` (report overview), `plan`
+  (dry run of `apply`: per-entry action, current vs. proposed metadata, names it would create,
+  documents it would delete; mirrors `apply`'s rules by hand, change both together), `compare
   NEW OLD` (text similarity against a filed document, the check for born-digital duplicates),
   `mark-duplicate NEW OLD` (tags and retitles the filed side). No stage lock.
 - `selftest.py` - `python -m pipeline.selftest`: every write path against the live instance with
   throwaway documents and a throwaway tag/type (upload, tag forcing, PATCH, checksum lookup,
   duplicate rejection, `update_version`, download, `apply()` version and split paths, delete).
-  Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine.
+  Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine. CI
+  (`.github/workflows/ci.yml`) runs it against throwaway Paperless containers (3.2.1, latest);
+  it also prints the title length PATCH and upload actually store (evidence for `MAX_NAME_LEN`).
 - `check_connection.py` - smoke test of `.env`.
 - `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). Stages,
   `report`/`compare`/`mark-duplicate` and `preflight` run as `python -m ...` subprocesses (stage
