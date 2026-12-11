@@ -5,6 +5,15 @@ work is controlled. `AGENTS.md` holds the rules and reference; this file is the 
 Commands run from the repo root with `.venv` active: `python -m pipeline.cli <command>`.
 Instance-specific names and conventions live in `LOCAL.md` / `LOCAL_KNOWLEDGE.md`.
 
+**With the MCP server connected** (`paperless-mcp-pro`, see README), use its tools instead of
+shell commands and Python snippets: the stages, `report`, `compare`, `mark_duplicate` and
+`preflight` have tools of the same name; `plan` is `plan_apply`; pages are split, reordered,
+merged and cropped with `split_pdf`, `assemble_pages`, `merge_pdfs`, `crop_pages`; text comes from
+`get_content`, a page image from `render_page`; `write_classifications` writes and validates
+classifications.json; the form helpers are `find_label`, `detect_lines`, `fit_font_size`,
+`fill_form`, `add_sign_fields`. A missing token or address: the `setup` tool, never ask for the
+token in chat.
+
 This file is also the prompt the runner scripts (`run_ingest.bat` / `run_ingest.sh`) hand to the
 agent: an unattended run reads it first, then `LOCAL.md` and `LOCAL_KNOWLEDGE.md` (not
 `LOCAL_LOG.md`, see the note at the top of `AGENTS.md`), and carries out P1 completely. Work in the
@@ -32,7 +41,9 @@ the chat.
 | Same on a rotated scan (`/Rotate`) | `form_fill.to_visible`, `place_text_visible` |
 | Sign | `form_fill.insert_signature` (permission rule in P6) |
 | Push a changed file back | `client.update_version`, `client.wait_for_task` |
+| See what `apply` would do (actions, current vs. new metadata, new names, deletions) | `plan` |
 | Push results back | `apply` |
+| Signature fields for Acrobat or Adobe Acrobat Sign | MCP `add_sign_fields` |
 | Anything else against Paperless | `pipeline.client`, never raw HTTP |
 
 Why each helper works the way it does is in its docstring; read that before using one. Procedures
@@ -71,7 +82,8 @@ reported to the user.
 4. Write `work/review/classifications.json` (UTF-8 **without BOM**; Windows PowerShell 5.1
    `Set-Content -Encoding utf8` adds one and `apply` fails, write it from Python), one entry per
    output document.
-5. `apply`.
+5. `plan`: check every action, every name it would create (a near-miss of an existing name is a
+   typo to fix) and every deletion, then `apply`.
 6. `fetch` again. Repeat from 1 while it reports more than 0 untouched documents.
 7. Close out with P9.
 

@@ -58,12 +58,13 @@ def _url(path: str) -> str:
 MAX_NAME_LEN = 128  # Paperless's title/tag/correspondent/document_type name fields are all
 # CharField(max_length=128) - a longer value 400s the request rather than truncating
 # server-side, which would otherwise abort an apply() batch partway through.
+UPLOAD_TITLE_LEN = 127  # the consumer cuts an uploaded title to 127 without a word (selftest, 3.2.1 and 3.6.0)
 
 
-def _clip(value: str, field: str) -> str:
-    if value and len(value) > MAX_NAME_LEN:
-        clipped = value[:MAX_NAME_LEN]
-        print(f"warning: {field} too long ({len(value)} chars), truncating to {MAX_NAME_LEN}: {value!r}")
+def _clip(value: str, field: str, limit: int = MAX_NAME_LEN) -> str:
+    if value and len(value) > limit:
+        clipped = value[:limit]
+        print(f"warning: {field} too long ({len(value)} chars), truncating to {limit}: {value!r}")
         return clipped
     return value
 
@@ -157,7 +158,7 @@ def upload_document(
     name the document arrived with, or every upload is called "ocr.pdf")."""
     data = {}
     if title:
-        data["title"] = _clip(title, "title")
+        data["title"] = _clip(title, "title", UPLOAD_TITLE_LEN)
     if tags:
         data["tags"] = tags
     if correspondent:

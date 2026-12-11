@@ -69,8 +69,8 @@ apply interactively.
 
 **Title:** concise, in the language of the documents, pattern `<What> (<Who>) - DD.MM.YYYY`,
 e.g. `Arbeitsvertrag (Musterfirma GmbH) - 01.09.2026`. All name fields (title, tag,
-correspondent, document_type) are limited to 128 characters; `client._clip` truncates silently,
-so keep titles short enough that a ` - duplicate suffix (see doc N)` still fits.
+correspondent, document_type) are limited to 128 characters, an uploaded title (split parts,
+staged files) to 127; `client._clip` truncates with a printed warning, so keep titles short enough that a ` - duplicate suffix (see doc N)` still fits.
 
 **Date (`created`):** the document's own date (signature line, letterhead date, "issued on"),
 never the scan date and never the report's `created_guess` unverified. Paperless's date guesser
@@ -232,14 +232,28 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
     the bundle only after every part succeeded (`ocr.uploaded.pdf`). Markers make a rerun skip
     finished entries; versioned/patched sources are never deleted on any run. Per-entry
     failures are isolated so the deletion pass still runs for entries that did succeed.
-- `tools.py` - read-mostly helper commands behind `cli.py`: `report` (report overview), `compare
+- `tools.py` - read-mostly helper commands behind `cli.py`: `report` (report overview), `plan`
+  (dry run of `apply`: per-entry action, current vs. proposed metadata, names it would create,
+  documents it would delete; mirrors `apply`'s rules by hand, change both together), `compare
   NEW OLD` (text similarity against a filed document, the check for born-digital duplicates),
   `mark-duplicate NEW OLD` (tags and retitles the filed side). No stage lock.
 - `selftest.py` - `python -m pipeline.selftest`: every write path against the live instance with
   throwaway documents and a throwaway tag/type (upload, tag forcing, PATCH, checksum lookup,
   duplicate rejection, `update_version`, download, `apply()` version and split paths, delete).
-  Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine.
+  Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine. CI
+  (`.github/workflows/ci.yml`) runs it against throwaway Paperless containers (3.2.1, latest);
+  it also prints the title length PATCH and upload actually store (evidence for `MAX_NAME_LEN`).
 - `check_connection.py` - smoke test of `.env`.
+- `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). Stages,
+  `report`/`compare`/`mark-duplicate` and `preflight` run as `python -m ...` subprocesses (stage
+  lock, output returned); PDF edits, form filling, `list_names`, `write_classifications` run
+  in-process on `work/processed/<key>/ocr.pdf`, never overwriting a source key. `client` is
+  imported lazily so the server starts without a token. `setup` serves `set_token.SetupForm` on
+  127.0.0.1 (addresses into `.env`, token checked then into the OS keyring); never take a token
+  in chat. No keyring (headless Linux, cloud): `PAPERLESS_TOKEN`/`PAPERLESS_URL_REMOTE` env.
+  `add_sign_fields`: mode `acrobat` = unsigned AcroForm signature fields for Acrobat/Reader,
+  mode `acrobat_sign` = text fields named `Sig1_es_:signer1:signature` for Adobe Acrobat Sign.
+  New pipeline capabilities get a tool here too; `tests/test_mcp_server.py` drives it in-process.
 
 **Reading `classification_report.json`.** Per document: `created_guess` (Paperless's guess, see
 section 3), `pages_before`/`pages_kept`, `dropped_pages`/`rotated_pages`/`low_confidence_pages`
@@ -252,7 +266,7 @@ correspondents, document_types, tags, dates, resolved to names), `text_excerpt`.
 ## 5. Paperless-ngx facts the pipeline relies on
 
 Verified against Paperless-ngx 3.1.0 / API v10 (`X-Version` / `X-Api-Version` response
-headers); the selftest also passes on 3.2.1. `docs/review-2026-09-22.md` (German) has the
+headers); CI runs the selftest on 3.2.1 and latest (3.6.0 passed on 2026-12-11). `docs/review-2026-09-22.md` (German) has the
 sources.
 
 - **The inbox tag is the only reliable "not yet classified" signal.** Paperless's auto-matcher
