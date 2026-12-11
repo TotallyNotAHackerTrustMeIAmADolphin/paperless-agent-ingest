@@ -180,3 +180,11 @@ def test_plan_entries_dry_run(tmp_path, monkeypatch):
     assert p["entries"][0]["current"]["tags"] == ["Wohnen"]
     assert p["would_create"] == {"correspondent": ["Neu GmbH"]}
     assert p["would_delete"] == [6]  # 5 is final, 8 fails
+
+
+def test_crop_pages_to_content(work, monkeypatch):
+    monkeypatch.setattr(mcp_server.ocr, "run_ocr", lambda src, dst: src.replace(dst))  # no tesseract in CI
+    r = _call("crop_pages", {"key": "7", "crops": [{"page": 0}], "out_key": "7c", "dpi": 72})
+    assert not r.is_error, r.content
+    with pymupdf.open(work / "processed" / "7c" / "ocr.pdf") as doc:
+        assert doc[0].rect.width < 100  # only the word "eins", not the whole A4 page
