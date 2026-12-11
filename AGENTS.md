@@ -128,7 +128,7 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   `PAPERLESS_URL_LOCAL` if its port answers, else `PAPERLESS_URL_REMOTE`; token = `PAPERLESS_TOKEN`
   env var, else the OS keyring (`python -m pipeline.set_token`). Nothing else reads `os.environ`.
 - `preflight.py` - runs before the agent session (`run_ingest.*` call it): picks the URL, checks the
-  token, runs `fetch` + `prepare`, starts the agent with the findings in its prompt, or with no
+  token, runs `stage` + `fetch` + `prepare` in-process via `cli.run`, starts the agent with the findings in its prompt, or with no
   prompt (an empty session for questions) when 0 documents are untouched. New startup checks belong here, not in the agent's prompt.
 - `client.py` - the only HTTP code. Pins `Accept: application/json; version=10`
   (`API_VERSION`), sets a (10 s, 300 s) timeout, retries GET/PATCH/DELETE on 502-504 but never
@@ -199,7 +199,10 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   reading-order sorted, whitespace collapsed, a `--- Page N of M ---` line before every page;
   page N of `content.md` is index N-1 of `ocr.pdf`).
 - `cli.py` - four stages behind a per-stage lock file (`work/.stage.lock`, stale after 3 h;
-  the helper commands from `tools.py` are dispatched here without the lock):
+  the helper commands from `tools.py` are dispatched here without the lock). `cli.run(name)`
+  takes the lock and returns the stage's result (`stage`: staged keys, `fetch`: `{id, title,
+  status}` rows, `prepare`/`apply`: failed keys; `apply` exits 3 when any entry failed); callers
+  use those values, never parse the printed log:
   - `stage [FILE...]`: local intake for files Paperless doesn't have yet. Without arguments it
     reads `consume/` (top level, skips dotfiles and files younger than 5 s) and moves each
     file out: staged ones to `work/inbox/<key>/source<ext>`, ones Paperless already has to
@@ -244,9 +247,10 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   (`.github/workflows/ci.yml`) runs it against throwaway Paperless containers (3.2.1, latest);
   it also prints the title length PATCH and upload actually store (evidence for `MAX_NAME_LEN`).
 - `check_connection.py` - smoke test of `.env`.
-- `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). Stages,
-  `report`/`compare`/`mark-duplicate` and `preflight` run as `python -m ...` subprocesses (stage
-  lock, output returned); PDF edits, form filling, `list_names`, `write_classifications` run
+- `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). The four
+  stages and `preflight` run as `python -m ...` subprocesses (stage lock, output returned; they
+  drive ocrmypdf/pymupdf for minutes, and pymupdf is not thread-safe nor may child output reach the
+  MCP stdio stream); `tools` helpers, PDF edits, form filling, `list_names`, `write_classifications` run
   in-process on `work/processed/<key>/ocr.pdf`, never overwriting a source key. `client` is
   imported lazily so the server starts without a token. `setup` serves `set_token.SetupForm` on
   127.0.0.1 (addresses into `.env`, token checked then into the OS keyring); never take a token
@@ -337,7 +341,7 @@ content.md; `work/review/` report + classifications. Paperless is the source of 
 document is pushed.
 
 A scheduled runner may run concurrently with an interactive session. Each stage takes
-`work/.stage.lock` (exits with a message if another stage holds it, takes over locks older
+`work/.stage.lock` (`cli.StageLocked`; the CLI exits with a message if another stage holds it, takes over locks older
 than 3 h). That stops two `prepare`/`apply` runs overwriting `work/review/*.json`, but not two
 sessions interleaving stages. If `work/review/*` looks different from what you expect, check
 Paperless before assuming data loss; a concurrent run probably finished the job.

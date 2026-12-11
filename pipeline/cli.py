@@ -28,10 +28,12 @@ Stages:
              once every part succeeded. See apply() for the exact rules.
 """
 import json
+import os
 import shutil
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 import requests
@@ -78,10 +80,12 @@ def _untouched_documents():
             yield doc
 
 
-def fetch():
-    n = 0
+def fetch() -> list[dict]:
+    """Returns one {"id", "title", "status"} per untouched document; status fetched/exists/failed."""
+    docs = []
     for d in _untouched_documents():
-        n += 1
+        row = {"id": d["id"], "title": d["title"], "status": "exists"}
+        docs.append(row)
         folder = INBOX / str(d["id"])
         dest = folder / "original.pdf"
         folder.mkdir(parents=True, exist_ok=True)
@@ -101,9 +105,12 @@ def fetch():
                 Image.open(dest).convert("RGB").save(dest, "PDF")
         except requests.exceptions.HTTPError as e:
             print(f"skip {d['id']}: download failed ({e})")
+            row["status"] = "failed"
             continue
+        row["status"] = "fetched"
         print(f"fetched {d['id']} ({d['title']})")
-    print(f"{n} untouched document(s) in Paperless")
+    print(f"{len(docs)} untouched document(s) in Paperless")
+    return docs
 
 
 LOCAL_PREFIX = "local-"
@@ -172,7 +179,7 @@ def _consume_files() -> list[Path]:
     return sorted(files, key=lambda p: p.stat().st_mtime)
 
 
-def stage(*paths: str):
+def stage(*paths: str) -> list[str]:
     """Local intake, see the module docstring. Writes original.pdf plus a meta.json with
     `title` (the file stem), `original_file_name` (used as the upload name by apply) and
     `source` (where the file came from).
@@ -181,12 +188,13 @@ def stage(*paths: str):
     every staged file is moved out of consume/ into its work/inbox/<key>/ folder (as
     `source<ext>`, next to original.pdf), a file Paperless already has is moved to
     work/consume-skipped/, and an unsupported type (e.g. .docx, .zip) is left where it is and
-    reported. Explicitly named files are only copied, never moved."""
+    reported. Explicitly named files are only copied, never moved. Returns the staged keys."""
     day = time.strftime("%Y%m%d")
     from_consume = not paths
     sources = _consume_files() if from_consume else [Path(p) for p in paths]
     if from_consume and not sources:
         print(f"nothing to stage in {CONSUME}/")
+    staged = []
     for src in sources:
         if not src.is_file():
             print(f"skip {src}: no such file")
@@ -194,6 +202,7 @@ def stage(*paths: str):
         status, detail = _stage_one(src, day)
         if status == "staged":
             print(f"staged {detail.name} ({src.name})")
+            staged.append(detail.name)
             if from_consume:
                 shutil.move(str(src), detail / f"source{src.suffix.lower()}")
         elif status == "exists":
@@ -208,6 +217,7 @@ def stage(*paths: str):
                 shutil.move(str(src), CONSUME_SKIPPED / f"{time.strftime('%Y%m%d-%H%M%S')}_{src.name}")
         else:
             print(f"skip {src.name}: unsupported file type (supported: {', '.join(sorted(STAGE_SUFFIXES))})")
+    return staged
 
 
 def _duplicate_candidates(content: str, own_id=None) -> list[dict]:
@@ -273,8 +283,9 @@ def _named_suggestions(doc_id: int, names: dict[str, dict[int, str]]) -> dict:
     }
 
 
-def prepare():
-    report = []
+def prepare() -> list:
+    """Returns the ids/keys that FAILED preparing (the report holds the rest)."""
+    report, failed = [], []
     # The one source of truth for "still to do": the same live query fetch() uses. work/inbox/
     # keeps every folder ever fetched (originals are never deleted), so anything not in this
     # set has been applied, deleted or classified since and must be skipped.
@@ -349,6 +360,7 @@ def prepare():
             suggestions = _named_suggestions(doc_id, names) if is_paperless else {}
         except Exception as e:
             print(f"FAILED preparing {doc_id}: {e}")
+            failed.append(doc_id)
             continue
 
         report.append(
@@ -389,6 +401,7 @@ def prepare():
     report_path = REVIEW / "classification_report.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nwrote {report_path} - read it and write work/review/classifications.json")
+    return failed
 
 
 def _normalize_sources(entry: dict) -> list:
@@ -451,6 +464,7 @@ def apply():
 
     source_results: dict[int, list[bool]] = {}
     final_sources: set[int] = set()  # versioned/patched in place -> never delete
+    failed = []
 
     for entry, sources in entries:
         doc_id = entry["doc_id"]
@@ -473,6 +487,7 @@ def apply():
             else:
                 print(f"skip {doc_id}: no processed OCR pdf found")
                 success = False
+                failed.append(doc_id)
             for s in sources:
                 source_results.setdefault(s, []).append(success)
             continue
@@ -527,6 +542,8 @@ def apply():
             print(f"FAILED entry {doc_id}: {e} - not deleting source, continuing")
             success = False
 
+        if not success:
+            failed.append(doc_id)
         for s in sources:
             source_results.setdefault(s, []).append(success)
 
@@ -541,6 +558,7 @@ def apply():
             print(f"deleted original Paperless document {source_id} ({len(results)} part(s) replaced it)")
         else:
             print(f"NOT deleting original {source_id}: {results.count(False)}/{len(results)} part(s) failed")
+    return failed
 
 
 def _wait_for_task(task_id: str, timeout_s: int = 180):
@@ -562,28 +580,26 @@ def _wait_for_task(task_id: str, timeout_s: int = 180):
 
 
 STAGES = {"stage": stage, "fetch": fetch, "prepare": prepare, "apply": apply}
-STAGES_WITH_FILES = {"stage"}
 
 LOCK_FILE = Path("work/.stage.lock")
 LOCK_STALE_S = 3 * 3600
 
 
-def _acquire_lock(stage: str) -> None:
-    """One stage at a time. `run_ingest.bat` (possibly scheduled) and an interactive session can
+@contextmanager
+def stage_lock(stage: str):
+    """One stage at a time. `run_ingest.*` (possibly scheduled) and an interactive session can
     both run the pipeline against the same work/ directory; two `prepare`s or `apply`s racing on
     work/review/*.json silently overwrite each other (real case 2026-08-27). This doesn't stop the
     two *sessions* from interleaving stages - it stops the same stage running twice at once,
     which is the destructive case. A lock older than LOCK_STALE_S is treated as left behind by a
     crashed run and taken over."""
-    import os
-
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(2):
         try:
             fd = os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             with os.fdopen(fd, "w") as f:
                 f.write(f"{stage} pid={os.getpid()} started={time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-            return
+            break
         except FileExistsError:
             age = time.time() - LOCK_FILE.stat().st_mtime
             holder = LOCK_FILE.read_text(errors="replace").strip()
@@ -591,29 +607,54 @@ def _acquire_lock(stage: str) -> None:
                 print(f"taking over stale lock ({age / 3600:.1f} h old): {holder}")
                 LOCK_FILE.unlink(missing_ok=True)
                 continue
-            sys.exit(
+            raise StageLocked(
                 f"another pipeline stage is running ({holder}, {age / 60:.0f} min ago) - wait for it, "
                 f"or delete {LOCK_FILE} if that run is dead"
             )
+    try:
+        yield
+    finally:
+        LOCK_FILE.unlink(missing_ok=True)
+
+
+class StageLocked(RuntimeError):
+    pass
+
+
+def run(name: str, *args: str):
+    """Run one stage under the stage lock and return its result. The entry point for the CLI,
+    preflight and (via the CLI subprocess) the MCP server."""
+    with stage_lock(name):
+        return STAGES[name](*args)
+
+
+def main(argv: list[str]) -> int:
+    from pipeline import tools
+
+    cmd, args = (argv[0], argv[1:]) if argv else ("", [])
+    if cmd in tools.COMMANDS:
+        func, nargs = tools.COMMANDS[cmd]
+        if len(args) != nargs:
+            print(f"usage: python -m pipeline.cli {cmd}" + " <id>" * nargs)
+            return 1
+        try:
+            out = func(*(int(a) for a in args))
+        except FileNotFoundError as e:
+            print(e)
+            return 1
+        print(out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+    if cmd not in STAGES or (cmd != "stage" and args):
+        print(f"usage: python -m pipeline.cli <{'|'.join(STAGES)}|{'|'.join(tools.COMMANDS)}>  (stage [FILE...], default: consume/)")
+        return 1
+    try:
+        failed = run(cmd, *args)
+    except StageLocked as e:
+        print(e)
+        return 1
+    # prepare/apply already printed each failure; a non-zero exit lets callers notice them
+    return 3 if cmd == "apply" and failed else 0
 
 
 if __name__ == "__main__":
-    from pipeline import tools
-
-    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd in tools.COMMANDS:
-        func, nargs = tools.COMMANDS[cmd]
-        if len(sys.argv) != 2 + nargs:
-            print(f"usage: python -m pipeline.cli {cmd}" + " <id>" * nargs)
-            sys.exit(1)
-        func(*(int(a) for a in sys.argv[2:]))
-        sys.exit(0)
-    wants_files = cmd in STAGES_WITH_FILES
-    if cmd not in STAGES or (not wants_files and len(sys.argv) != 2):
-        print(f"usage: python -m pipeline.cli <{'|'.join(STAGES)}|{'|'.join(tools.COMMANDS)}>  (stage [FILE...], default: consume/)")
-        sys.exit(1)
-    _acquire_lock(cmd)
-    try:
-        STAGES[cmd](*sys.argv[2:])
-    finally:
-        LOCK_FILE.unlink(missing_ok=True)
+    sys.exit(main(sys.argv[1:]))

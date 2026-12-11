@@ -30,3 +30,14 @@ def test_unsupported_type_is_reported_before_any_api_call(tmp_path):
     doc = tmp_path / "Antrag.docx"
     doc.write_bytes(b"PK")
     assert cli._stage_one(doc, "20261019") == ("unsupported", None)
+
+
+def test_stage_lock_refuses_a_second_stage_and_releases(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(cli, "LOCK_FILE", tmp_path / ".stage.lock")
+    with cli.stage_lock("prepare"):
+        with pytest.raises(cli.StageLocked):
+            with cli.stage_lock("apply"):
+                pass
+    assert not (tmp_path / ".stage.lock").exists()

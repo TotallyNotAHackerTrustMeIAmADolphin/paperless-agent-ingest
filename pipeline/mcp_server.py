@@ -2,9 +2,10 @@
 PDF edits and the classifications.json write that otherwise need ad-hoc Python. Run as
 `python -m pipeline.mcp_server` (stdio); see README "MCP server" for registering it.
 
-Stages and helper commands run as `python -m pipeline.cli ...` subprocesses, so they keep the
-stage lock, their sys.exit() paths and their printed output (returned as the tool result).
-Everything else calls `pdf_tools`/`client` in-process. Documents are addressed by their folder
+The four stages and `preflight` run as `python -m ...` subprocesses (stage lock, printed output
+returned as the tool result): they drive ocrmypdf and pymupdf for minutes, and in-process that
+would mean pymupdf (not thread-safe) used from two threads at once and child-process output on
+the MCP stdio stream. Everything else, `tools` included, runs in-process. Documents are addressed by their folder
 key under work/processed/ (`265`, `265a`, `local-20261019-x`), never by a free path.
 """
 import io
@@ -161,21 +162,27 @@ def plan_apply() -> dict:
 
 
 @mcp.tool(annotations=READ)
-async def report() -> str:
+def report() -> str:
     """One block per document from the classification report (pages, flags, Paperless hints)."""
-    return await _cli("report")
+    from pipeline import tools
+
+    return tools.report()
 
 
 @mcp.tool(annotations=READ)
-async def compare(new_id: int, old_id: int) -> str:
+def compare(new_id: int, old_id: int) -> str:
     """Text similarity of work/processed/<new_id> against filed Paperless document old_id."""
-    return await _cli("compare", str(new_id), str(old_id))
+    from pipeline import tools
+
+    return tools.compare(new_id, old_id)
 
 
 @mcp.tool(annotations=PAPERLESS_WRITE)
-async def mark_duplicate(new_id: int, old_id: int) -> str:
+def mark_duplicate(new_id: int, old_id: int) -> str:
     """Tag and retitle the already-filed side (old_id) of a duplicate pair."""
-    return await _cli("mark-duplicate", str(new_id), str(old_id))
+    from pipeline import tools
+
+    return tools.mark_duplicate(new_id, old_id)
 
 
 @mcp.tool(annotations=READ)
