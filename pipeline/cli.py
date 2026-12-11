@@ -534,6 +534,9 @@ def apply():
         if source_id in final_sources:
             print(f"keeping {source_id}: it IS the final document (versioned/patched in place)")
         elif all(results):
+            if client.session.get(client._url(f"documents/{source_id}/")).status_code == 404:
+                print(f"original {source_id} already deleted (an earlier apply() run)")
+                continue
             client.delete_document(source_id)
             print(f"deleted original Paperless document {source_id} ({len(results)} part(s) replaced it)")
         else:
