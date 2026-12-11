@@ -44,7 +44,8 @@ default OCR languages and title convention, both of which are configurable.
 - [Ghostscript](https://ghostscript.com/) and poppler (`pdftoppm`) on `PATH` (used by ocrmypdf
   and pdf2image)
 - A Paperless-ngx instance and an API token (Settings -> My Profile -> API Token)
-- A coding agent that can read files and run shell commands in this directory
+- A coding agent that can read files and run shell commands in this directory, or any MCP
+  client (see [MCP server](#mcp-server))
 
 ## Setup
 
@@ -132,6 +133,45 @@ correspondents and document patterns) are read every run and are where the agent
 what it learns; `LOCAL_LOG.md` is a chronological incident log the agent only consults on
 demand, not on every run.
 
+## MCP server
+
+`python -m pipeline.mcp_server` exposes the whole pipeline as an MCP server (stdio), so any MCP
+client can drive it without writing Python snippets. `.mcp.json` registers it for Claude Code
+when the repo is opened (start the client from the activated venv, or point `command` at
+`.venv/bin/python` / `.venv\Scripts\python.exe`). Other clients: command `python`, args
+`-m pipeline.mcp_server`, working directory this repo.
+
+| Group | Tools |
+|---|---|
+| Setup / start | `setup` (local page for the local/remote address and the token), `preflight`, prompt `ingest` (playbook + LOCAL files) |
+| Stages | `stage`, `fetch`, `prepare`, `apply` (same stage lock as the CLI) |
+| Reading | `report`, `classification_report`, `get_content`, `render_page` (PNG) |
+| PDF edits | `split_pdf`, `assemble_pages`, `merge_pdfs`, `crop_pages` |
+| Classifying | `list_names`, `write_classifications` (validated), `compare`, `mark_duplicate` |
+| Forms | `find_label`, `detect_lines`, `fit_font_size`, `fill_form`, `add_sign_fields` (Acrobat signature fields, or Adobe Acrobat Sign field names) |
+
+Documents are addressed by their folder key under `work/processed/`; PDF edits write to a new
+key and never overwrite their source. Tools that write to Paperless (`apply`, `mark_duplicate`)
+carry the MCP destructive hint; there is no raw delete/PATCH tool.
+
+**Token.** `setup` opens a one-shot page on 127.0.0.1 (via MCP URL elicitation, or the browser)
+that checks the token against Paperless and stores it in the OS keyring: Windows Credential
+Manager, macOS Keychain, Linux Secret Service (GNOME Keyring/KWallet). The token never passes
+through the chat. Headless Linux, containers and cloud sessions have no encrypted keyring: set
+`PAPERLESS_TOKEN` and `PAPERLESS_URL_REMOTE` as environment variables/secrets there instead.
+
+**Claude Code on the web (cloud).** Works if the environment can reach Paperless: set
+`PAPERLESS_TOKEN` and `PAPERLESS_URL_REMOTE` (an address reachable from the internet, e.g.
+behind a reverse proxy) as environment variables, allow that host in the environment's network
+settings, and install the system packages in the setup script:
+
+```sh
+apt-get update && apt-get install -y tesseract-ocr tesseract-ocr-osd tesseract-ocr-deu ghostscript poppler-utils
+pip install -r requirements.txt
+```
+
+`work/` lives in the cloud container and is gone with it; Paperless stays the source of truth.
+
 ## Filling in blank forms
 
 Some inbox documents are not just scans to classify but blank forms - an onboarding
@@ -171,6 +211,8 @@ pipeline/
   pdf_tools.py        blank-page detection, rotation check, split/merge/assemble, rendering
   form_fill.py        overlay text/checkmarks/a signature onto a blank scanned or flat form
   ocr.py              ocrmypdf wrapper and per-page text extraction
+  mcp_server.py       MCP server (stdio) over all of the above, plus the setup page and preflight
+  set_token.py        token into the OS keyring; SetupForm behind the MCP `setup` tool
   selftest.py         live round-trip test of every write path (throwaway documents)
   check_connection.py smoke test for .env
 tests/                offline tests for the pure helper functions

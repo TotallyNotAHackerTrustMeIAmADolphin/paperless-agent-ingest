@@ -356,3 +356,36 @@ def preview(pdf_path: Path, page_indices: list[int], out_dir: Path, dpi: int = 2
         image.save(out_path)
         paths.append(out_path)
     return paths
+
+
+def add_signature_field(page: pymupdf.Page, rect: pymupdf.Rect, name: str) -> str:
+    """Adds an empty, unsigned AcroForm signature field at `rect` (raw page space): in Acrobat
+    (desktop/Reader) the signer clicks it and signs with their digital ID. Returns the name."""
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_SIGNATURE
+    widget.field_name = name
+    widget.rect = pymupdf.Rect(rect)
+    page.add_widget(widget)
+    return name
+
+
+# Adobe Acrobat Sign turns PDF form fields named with its text-tag syntax (without the {{ }})
+# into sign fields on upload: `Sig_es_:signer1:signature`. Lowercase after `_es_`, and a document
+# can use form-field tags or printed {{...}} text tags, not both.
+SIGN_FIELD_KINDS = ("signature", "initials", "date", "fullname", "email", "title", "company")
+
+
+def add_sign_field(page: pymupdf.Page, rect: pymupdf.Rect, signer: int, kind: str, name: str) -> str:
+    """Adds an empty text form field at `rect` (raw page space) that Acrobat Sign converts into a
+    `kind` field for recipient `signer` (1 = first). `name` must be unique in the document
+    (Acrobat Sign renames duplicates). Returns the field name used."""
+    if kind not in SIGN_FIELD_KINDS:
+        raise ValueError(f"kind must be one of {SIGN_FIELD_KINDS}")
+    if signer < 1:
+        raise ValueError("signer counts from 1")
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.field_name = f"{name}_es_:signer{signer}:{kind}"
+    widget.rect = pymupdf.Rect(rect)
+    page.add_widget(widget)
+    return widget.field_name

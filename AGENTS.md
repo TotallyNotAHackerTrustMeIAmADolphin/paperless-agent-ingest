@@ -240,6 +240,16 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   duplicate rejection, `update_version`, download, `apply()` version and split paths, delete).
   Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine.
 - `check_connection.py` - smoke test of `.env`.
+- `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). Stages,
+  `report`/`compare`/`mark-duplicate` and `preflight` run as `python -m ...` subprocesses (stage
+  lock, output returned); PDF edits, form filling, `list_names`, `write_classifications` run
+  in-process on `work/processed/<key>/ocr.pdf`, never overwriting a source key. `client` is
+  imported lazily so the server starts without a token. `setup` serves `set_token.SetupForm` on
+  127.0.0.1 (addresses into `.env`, token checked then into the OS keyring); never take a token
+  in chat. No keyring (headless Linux, cloud): `PAPERLESS_TOKEN`/`PAPERLESS_URL_REMOTE` env.
+  `add_sign_fields`: mode `acrobat` = unsigned AcroForm signature fields for Acrobat/Reader,
+  mode `acrobat_sign` = text fields named `Sig1_es_:signer1:signature` for Adobe Acrobat Sign.
+  New pipeline capabilities get a tool here too; `tests/test_mcp_server.py` drives it in-process.
 
 **Reading `classification_report.json`.** Per document: `created_guess` (Paperless's guess, see
 section 3), `pages_before`/`pages_kept`, `dropped_pages`/`rotated_pages`/`low_confidence_pages`
