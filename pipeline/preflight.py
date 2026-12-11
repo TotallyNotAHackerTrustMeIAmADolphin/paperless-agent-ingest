@@ -9,20 +9,12 @@ untouched documents it starts the agent without a prompt (an empty session for q
 problem (URL, token, unreachable), 3 a stage failed.
 """
 import os
-import re
 import shlex
 import shutil
 import subprocess
 import sys
 
 BASE_PROMPT = "Read docs/playbook.md and carry out the ingest run it describes (P1), completely."
-
-
-def _stage(name: str) -> tuple[int, str]:
-    r = subprocess.run([sys.executable, "-m", "pipeline.cli", name], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    print(r.stdout + r.stderr, end="")
-    return r.returncode, r.stdout
 
 
 def _agent(*prompt: str) -> int:
@@ -41,35 +33,37 @@ def main() -> int:
     except Exception as e:  # missing .env entry, no keyring entry, no keyring backend
         print(f"preflight: {e}")
         return 2
-    os.environ["PAPERLESS_URL"] = url  # child processes (stages, the agent) skip the probe
+    os.environ["PAPERLESS_URL"] = url  # the agent and its MCP server skip the probe
     print(f"preflight: Paperless via {why}: {url}")
 
-    rc, sout = _stage("stage")  # local intake from consume/, a no-op when empty
-    if rc:
-        return 3
-    staged = re.findall(r"^staged (\S+)", sout, re.M)
+    import requests
 
-    rc, out = _stage("fetch")
-    if rc:
-        return 2 if "ConnectionError" in out or "Timeout" in out else 3
-    m = re.search(r"(\d+) untouched document", out)
-    if not m:
-        print("preflight: fetch printed no count")
+    from pipeline import cli  # after PAPERLESS_URL is set: client reads it at import
+
+    try:
+        staged = cli.run("stage")  # local intake from consume/, a no-op when empty
+        docs = cli.run("fetch")
+    except (requests.ConnectionError, requests.Timeout) as e:
+        print(f"preflight: Paperless unreachable: {e}")
+        return 2
+    except Exception as e:  # incl. StageLocked
+        print(f"preflight: {e}")
         return 3
-    n = int(m.group(1))
-    if n == 0 and not staged:
+    if not docs and not staged:
         print("preflight: 0 untouched documents, nothing to do, starting an empty agent session")
         return 0 if "--dry-run" in sys.argv else _agent()
-    docs = re.findall(r"^(?:fetched|exists) +(\d+)(?: \((.*)\))?$", out, re.M)
 
-    rc, pout = _stage("prepare")
-    failed = re.findall(r"FAILED preparing \S+", pout)
+    try:
+        failed = cli.run("prepare")
+        prepared = "`prepare` finished" + (f" with failures: {', '.join(map(str, failed))}" if failed else " cleanly")
+    except Exception as e:
+        print(f"preflight: prepare: {e}")
+        prepared = f"`prepare` aborted ({e}), rerun it and read its output"
     summary = (
         f"Preflight already ran (do not repeat it): Paperless reached via {why} ({url}); `fetch` found "
-        f"{n} untouched document(s): " + "; ".join(f"{i} {t}".strip() for i, t in docs)
+        f"{len(docs)} untouched document(s): " + "; ".join(f"{d['id']} {d['title']}" for d in docs)
         + (f"; `stage` took in {len(staged)} local file(s): {', '.join(staged)}" if staged else "") + ". "
-        + ("`prepare` finished" + (f" with failures: {', '.join(failed)}" if failed else " cleanly")
-           if not rc else "`prepare` exited non-zero, read its output by rerunning it")
+        + prepared
         + ". Continue at P1 step 2 (`report`, then read every content.md); the last `fetch` is still yours."
     )
     prompt = f"{BASE_PROMPT}\n\n{summary}"

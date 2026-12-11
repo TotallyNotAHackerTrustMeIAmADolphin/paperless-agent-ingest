@@ -53,9 +53,10 @@ def with_duplicate_suffix(title: str, other_id: int) -> str:
     return SUFFIX_RE.sub("", title) + f" - {DUPLICATE_TAG} (vgl. Dok. {other_id})"
 
 
-def report() -> None:
+def report() -> str:
     if not REPORT.exists():
-        raise SystemExit(f"{REPORT} missing - run `prepare` first")
+        raise FileNotFoundError(f"{REPORT} missing - run `prepare` first")
+    lines = []
     for d in json.loads(REPORT.read_text(encoding="utf-8")):
         flags = []
         if d.get("dropped_pages"):
@@ -69,24 +70,25 @@ def report() -> None:
         if d.get("possible_duplicates"):
             flags.append("maybe dup of " + ",".join(str(p["id"]) for p in d["possible_duplicates"]))
         s = d.get("suggestions", {})
-        print(f"{d['doc_id']}: {d['pages_before']}->{d['pages_kept']} pages  guess {d.get('created_guess')}")
-        print(f"    title: {d.get('original_title')}")
-        print(f"    paperless suggests: {s.get('correspondents')} {s.get('document_types')} {s.get('dates')}")
+        lines.append(f"{d['doc_id']}: {d['pages_before']}->{d['pages_kept']} pages  guess {d.get('created_guess')}")
+        lines.append(f"    title: {d.get('original_title')}")
+        lines.append(f"    paperless suggests: {s.get('correspondents')} {s.get('document_types')} {s.get('dates')}")
         if flags:
-            print(f"    flags: {'; '.join(flags)}")
+            lines.append(f"    flags: {'; '.join(flags)}")
+    return "\n".join(lines) or "(report is empty)"
 
 
-def compare(new_id: int, old_id: int) -> None:
+def compare(new_id: int, old_id: int) -> str:
     path = PROCESSED / str(new_id) / "content.md"
     if not path.exists():
-        raise SystemExit(f"{path} missing - run `prepare` first")
+        raise FileNotFoundError(f"{path} missing - run `prepare` first")
     new_text = path.read_text(encoding="utf-8")
     old = client.get_document(old_id)
     score = similarity(new_text, old.get("content", ""))
-    print(f"{new_id} vs {old_id} ({old['title']!r}): similarity {score:.3f} -> {verdict(score)}")
+    return f"{new_id} vs {old_id} ({old['title']!r}): similarity {score:.3f} -> {verdict(score)}"
 
 
-def mark_duplicate(new_id: int, old_id: int) -> None:
+def mark_duplicate(new_id: int, old_id: int) -> str:
     """Tag + retitle the already-filed side. The new side is handled through its entry in
     classifications.json (tag `Duplikat-Verdacht`, same title suffix)."""
     old = client.get_document(old_id)
@@ -94,11 +96,11 @@ def mark_duplicate(new_id: int, old_id: int) -> None:
     tags = sorted(set(old["tags"]) | {tag_id})
     title = with_duplicate_suffix(old["title"], new_id)
     if title == old["title"] and tags == sorted(old["tags"]):
-        print(f"{old_id}: already marked, nothing to do")
+        done = f"{old_id}: already marked, nothing to do"
     else:
         client.update_document(old_id, title=title, tags=tags)
-        print(f"{old_id}: retitled {title!r}, tags {tags}")
-    print(f"for the new document use suffix: {with_duplicate_suffix('', old_id).lstrip()}")
+        done = f"{old_id}: retitled {title!r}, tags {tags}"
+    return f"{done}\nfor the new document use suffix: {with_duplicate_suffix('', old_id).lstrip()}"
 
 
 def plan_entries() -> dict:
@@ -163,9 +165,5 @@ def plan_entries() -> dict:
             "would_delete": [s for s in deletes if s not in gone], "already_deleted": gone}
 
 
-def plan() -> None:
-    print(json.dumps(plan_entries(), ensure_ascii=False, indent=2))
-
-
-COMMANDS = {"plan": (plan, 0), "report": (report, 0), "compare": (compare, 2), "mark-duplicate": (mark_duplicate, 2)}
+COMMANDS = {"plan": (plan_entries, 0), "report": (report, 0), "compare": (compare, 2), "mark-duplicate": (mark_duplicate, 2)}
 
