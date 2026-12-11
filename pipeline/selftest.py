@@ -102,6 +102,7 @@ def _apply_roundtrip(check, tag: int, doc_type: int) -> list[int]:
         t = _wait(client.upload_document(src2, title=f"{TITLE_PREFIX} apply src2"))
         s2 = t["related_document"]
         ids.append(s2)
+        s2_owner = client.get_permissions(s2)["owner"]
         (cli.INBOX / str(s2)).mkdir()
         (cli.INBOX / str(s2) / "original.pdf").write_bytes(src2.read_bytes())
         for part in ("a", "b"):
@@ -134,9 +135,10 @@ def _apply_roundtrip(check, tag: int, doc_type: int) -> list[int]:
               d1["title"].endswith("versioned") and d1["tags"] == [tag] and str(d1["created"]).startswith("2026-02-03"))
         check("version path: content from fixed file, 2 versions", "FIXED" in (d1.get("content") or "") and len(d1["versions"]) == 2)
         check("version path: marker ocr.versioned.pdf", (cli.PROCESSED / str(s1) / "ocr.versioned.pdf").exists())
-        parts = list(client.list_documents(fields="id,title,tags", text=f"{TITLE_PREFIX} part"))
+        parts = list(client.list_documents(fields="id,title,tags,owner", text=f"{TITLE_PREFIX} part"))
         ids.extend(p["id"] for p in parts)
         check("split path: two new documents with forced tags", len(parts) == 2 and all(p["tags"] == [tag] for p in parts), str([(p['id'], p['tags']) for p in parts]))
+        check("split path: parts keep the bundle's owner", all(p["owner"] == s2_owner for p in parts))
         check("split path: bundle deleted", client.session.get(client._url(f"documents/{s2}/")).status_code == 404)
         check("split path: markers ocr.uploaded.pdf", all((cli.PROCESSED / f"{s2}{p}" / "ocr.uploaded.pdf").exists() for p in "ab"))
     return ids

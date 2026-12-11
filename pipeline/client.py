@@ -115,6 +115,25 @@ def get_document(doc_id: int) -> dict:
     return resp.json()
 
 
+def get_permissions(doc_id: int) -> dict:
+    """{"owner": user id or None, "permissions": {"view": {"users": [...], "groups": [...]},
+    "change": {...}}} of a document - the shape `set_permissions` takes back."""
+    resp = session.get(_url(f"documents/{doc_id}/"), params={"full_perms": "true", "fields": "owner,permissions"})
+    resp.raise_for_status()
+    data = resp.json()
+    return {"owner": data.get("owner"), "permissions": data.get("permissions") or {}}
+
+
+def get_user_id(username: str) -> int:
+    """Id of the user with exactly this username (case-insensitive); ValueError if none."""
+    resp = session.get(_url("users/"), params={"username__iexact": username})
+    resp.raise_for_status()
+    results = resp.json()["results"]
+    if not results:
+        raise ValueError(f"no Paperless user named {username!r}")
+    return results[0]["id"]
+
+
 def get_suggestions(doc_id: int) -> dict:
     """Paperless's own (non-LLM) classifier suggestions for a document:
     {"correspondents": [ids], "tags": [ids], "document_types": [ids], "storage_paths": [ids],
@@ -246,6 +265,20 @@ def update_document(doc_id: int, **fields) -> dict:
     resp = session.patch(_url(f"documents/{doc_id}/"), json=fields)
     resp.raise_for_status()
     return resp.json()
+
+
+def set_permissions(doc_ids: list[int], owner: int | None, permissions: dict) -> None:
+    """Replace owner and view/change permissions of documents (bulk_edit set_permissions,
+    merge=false: exactly these, nothing kept from before)."""
+    resp = session.post(
+        _url("documents/bulk_edit/"),
+        json={
+            "documents": list(doc_ids),
+            "method": "set_permissions",
+            "parameters": {"owner": owner, "set_permissions": permissions, "merge": False},
+        },
+    )
+    resp.raise_for_status()
 
 
 def delete_document(doc_id: int) -> None:
