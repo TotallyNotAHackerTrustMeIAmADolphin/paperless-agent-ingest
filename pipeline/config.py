@@ -50,6 +50,7 @@ def get_token() -> str:
     token = os.environ.get("PAPERLESS_TOKEN")
     if not token:
         import keyring
+        import keyring.errors
 
         try:
             token = keyring.get_password(KEYRING_SERVICE, KEYRING_USER)
